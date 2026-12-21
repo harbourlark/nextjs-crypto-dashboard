@@ -79,6 +79,32 @@ export async function fetchHyperliquidPerps(
   return rows;
 }
 
+export async function fetchAllHyperliquidPerps(): Promise<HyperliquidPerp[]> {
+  const client = getHyperliquidClient();
+  const [meta, contexts] = await client.getPerpAssetContexts();
+  const rows: HyperliquidPerp[] = [];
+
+  meta.universe.forEach((asset, index) => {
+    const ctx = contexts[index];
+    if (!ctx) return;
+    const markPrice = Number(ctx.markPx);
+    const fundingRateHourly = Number(ctx.funding);
+    rows.push({
+      coin: asset.name,
+      markPrice,
+      midPrice: ctx.midPx ? Number(ctx.midPx) : null,
+      oraclePrice: Number(ctx.oraclePx),
+      fundingRateHourly,
+      fundingAprPercent: round(fundingRateHourly * 24 * 365 * 100, 4),
+      openInterestUsd: round(Number(ctx.openInterest) * markPrice, 2),
+      dayVolumeUsd: round(Number(ctx.dayNtlVlm), 2),
+    });
+  });
+
+  rows.sort((a, b) => b.dayVolumeUsd - a.dayVolumeUsd);
+  return rows;
+}
+
 export async function fetchHyperliquidCandles(
   rawCoin: string,
   interval: CandleInterval = '1h',

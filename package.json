@@ -1,6 +1,6 @@
 {
   "name": "nextjs-crypto-dashboard",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "Next.js 15 crypto dashboard and server-side market data API for Hyperliquid and 10 exchanges, built on the Siebly TypeScript SDKs.",
   "author": "harbourlark",
@@ -13,7 +13,8 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "test": "tsc -p tsconfig.test.json && node --test tests/analytics.test.mjs"
   },
   "dependencies": {
     "@siebly/htx-api": "^1.1.0",

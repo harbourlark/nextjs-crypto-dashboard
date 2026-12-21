@@ -124,6 +124,7 @@ async function main() {
 
     const prices = await getJson(base, '/api/prices?symbol=BTC');
     assert(prices.tickers.length === 10, `expected 10/10 exchanges, got ${prices.tickers.length}: ${JSON.stringify(prices.errors)}`);
+    assert(prices.analytics && prices.analytics.venueCount === 10 && prices.analytics.medianMidPrice > 0, 'missing analytics summary on /api/prices');
     pass('GET /api/prices (10/10)', `10/10 exchanges, min ${prices.min}, max ${prices.max}, spread ${prices.spreadBps} bps`);
 
     const subset = await getJson(base, '/api/prices?symbol=ETH&exchanges=hyperliquid,binance,hyperliquid');
@@ -146,7 +147,15 @@ async function main() {
 
     const account = await getJson(base, `/api/hyperliquid/account?address=${HLP_VAULT}`);
     assert(account.accountValue > 0, 'HLP account value missing');
-    pass('GET /api/hyperliquid/account', `HLP vault account value $${Math.round(account.accountValue).toLocaleString('en-GB')}, ${account.positions.length} positions`);
+    pass('GET /api/hyperliquid/account', `HLP vault account value ${Math.round(account.accountValue).toLocaleString('en-GB')}, ${account.positions.length} positions`);
+
+    const imbalance = await getJson(base, '/api/analytics/imbalance?exchange=hyperliquid&symbol=BTC&depth=10&levels=5');
+    assert(imbalance.levelsEvaluated === 5 && Number.isFinite(imbalance.imbalanceRatio) && imbalance.weightedMidPrice > 0, 'bad order book imbalance response');
+    pass('GET /api/analytics/imbalance', `BTC top-5 imbalance ${imbalance.imbalanceRatio} (${imbalance.dominantSide}), weighted mid ${imbalance.weightedMidPrice}`);
+
+    const fundingExtremes = await getJson(base, '/api/hyperliquid/funding-extremes?minVolumeUsd=1000000&topN=3');
+    assert(fundingExtremes.totalMarkets > 20 && fundingExtremes.highestPositive.length === 3 && fundingExtremes.mostNegative.length === 3, 'bad funding extremes response');
+    pass('GET /api/hyperliquid/funding-extremes', `${fundingExtremes.qualifyingMarkets}/${fundingExtremes.totalMarkets} markets >= $1M vol, top +${fundingExtremes.highestPositive[0].coin} (${fundingExtremes.highestPositive[0].fundingAprPercent}% APR), low ${fundingExtremes.mostNegative[0].coin} (${fundingExtremes.mostNegative[0].fundingAprPercent}% APR)`);
 
     const healthWarm = await getJson(base, '/api/health');
     assert(healthWarm.cachedClients === 10, `expected 10 cached clients, got ${healthWarm.cachedClients}`);
@@ -162,6 +171,10 @@ async function main() {
       '/api/hyperliquid/candles?coin=BTC&interval=1h&limit=999',
       '/api/hyperliquid/account?address=not-an-address',
       '/api/hyperliquid/stream?coins=!!!',
+      '/api/analytics/imbalance?exchange=unknownex&symbol=BTC',
+      '/api/analytics/imbalance?exchange=hyperliquid&symbol=BTC&depth=5&levels=10',
+      '/api/hyperliquid/funding-extremes?minVolumeUsd=-5',
+      '/api/hyperliquid/funding-extremes?topN=99',
     ];
     for (const badPath of badCases) {
       await expectBadRequest(base, badPath);
@@ -177,7 +190,7 @@ async function main() {
     await exited;
     clearTimeout(timer);
   }
-  console.log(`\nSmoke test passed: ${checks.length}/12 checks`);
+  console.log(`\nSmoke test passed: ${checks.length}/14 checks`);
 }
 
 main().then(

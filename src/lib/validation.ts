@@ -132,3 +132,22 @@ export function validateEvmAddress(raw: string | null | undefined): string {
   }
   return cleaned;
 }
+
+export function validateNumberRange(
+  raw: string | number | null | undefined,
+  fieldName: string,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  if (raw === null || raw === undefined || String(raw).trim() === '') {
+    return fallback;
+  }
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < min || num > max) {
+    throw new ValidationError(
+      `Invalid ${fieldName} "${raw}". Expected a finite number between ${min} and ${max}.`,
+    );
+  }
+  return num;
+}

@@ -1,4 +1,5 @@
 import type { NextRequest } from 'next/server';
+import { summariseCrossExchangeSpread } from '@/lib/analytics';
 import { comparePrices, parseExchangeList } from '@/lib/exchanges';
 import { errorJson, json } from '@/lib/http';
 import { validateSymbol } from '@/lib/validation';
@@ -17,7 +18,8 @@ export async function GET(request: NextRequest) {
     const max = mids.length > 0 ? Math.max(...mids) : null;
     const spreadBps =
       min !== null && max !== null && min > 0 ? Math.round(((max - min) / min) * 1e6) / 100 : null;
-    return json({ ...result, ok: result.tickers.length, min, max, spreadBps });
+    const analytics = summariseCrossExchangeSpread(result);
+    return json({ ...result, ok: result.tickers.length, min, max, spreadBps, analytics });
   } catch (err) {
     return errorJson(err);
   }

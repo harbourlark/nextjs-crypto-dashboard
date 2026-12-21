@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 - 2026-12-21
+
+- Added pure typed market-data analytics module (`src/lib/analytics.ts`): `computeOrderBookImbalance`, `summariseCrossExchangeSpread`, and `rankHyperliquidFundingExtremes`.
+- Added `GET /api/analytics/imbalance` (top-N L2 order book notional depth, imbalance ratio, dominant side, and size-weighted mid price across all 10 exchanges).
+- Added `GET /api/hyperliquid/funding-extremes` (scans all Hyperliquid perpetual markets with configurable `minVolumeUsd` and `topN` filters) backed by `fetchAllHyperliquidPerps()`.
+- Enriched `GET /api/prices` with a non-breaking `analytics` summary (`medianMidPrice`, `midRangeBps`, `crossedSpreadBps`, and per-venue deviations from median in bps).
+- Added strict `validateNumberRange` helper, zero-network `node:test` unit suite (`npm test`) wired into GitHub Actions CI, and expanded `scripts/smoke.mjs` to 14 live mainnet checks (including 13 HTTP 400 validation cases).
+
 ## 0.1.1 - 2026-12-21
 
 - Added lazy per-exchange Siebly SDK public REST client cache (`src/lib/clients.ts`) shared across `src/lib/exchanges.ts` and `src/lib/hyperliquid.ts`, exposing `cachedClients` in `GET /api/health`.

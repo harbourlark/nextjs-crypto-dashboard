@@ -21,6 +21,7 @@ Next.js 15 App Router Route Handlers (runtime = 'nodejs', force-dynamic)
    |  src/lib/clients.ts     (lazy cached per-exchange Siebly REST clients)
    |  src/lib/hyperliquid.ts (perps, candles, account lookup, allMids WebSocket)
    |  src/lib/exchanges.ts   (normalised 10-exchange order books + price spreads)
+   |  src/lib/analytics.ts   (order book imbalance, spread summary, funding extremes)
    v
 10 Siebly TypeScript SDKs (serverExternalPackages in next.config.ts)
 Hyperliquid | Binance | Bybit | OKX | Bitget | KuCoin | Gate.io | Coinbase | Kraken | HTX
@@ -65,6 +66,8 @@ Open `http://localhost:3000`.
 | `GET /api/hyperliquid/perps` | `coins` (CSV, default `BTC,ETH,SOL,HYPE`) | Mark, mid, oracle, hourly funding, APR %, open interest USD, and 24h volume |
 | `GET /api/hyperliquid/candles` | `coin` (default `BTC`), `interval` (default `1h`), `limit` (1 to 500, default `24`) | Hyperliquid OHLCV candles |
 | `GET /api/hyperliquid/account` | `address` (required 42-char `0x...` EVM address) | Read-only Hyperliquid clearinghouse summary and open positions |
+| `GET /api/hyperliquid/funding-extremes` | `minVolumeUsd` (default `1000000`), `topN` (1 to 25, default `5`) | Scans all Hyperliquid perps and ranks highest positive and most negative annualised funding rates |
+| `GET /api/analytics/imbalance` | `exchange` (default `hyperliquid`), `symbol` (default `BTC`), `depth` (1 to 50), `levels` (1 to `depth`) | Top-N L2 order book bid/ask depth in USD, imbalance ratio, dominant side, and weighted mid price |
 | `GET /api/hyperliquid/stream` | `coins` (CSV, default `BTC,ETH,SOL,HYPE`) | SSE stream of live Hyperliquid `allMids` ticks; closes the upstream socket on client disconnect |
 
 Invalid parameters return HTTP 400 with `{ "error": "..." }`.
@@ -73,11 +76,12 @@ Invalid parameters return HTTP 400 with `{ "error": "..." }`.
 
 ```bash
 npm run typecheck   # tsc --noEmit
+npm test            # zero-network node:test unit suite for analytics and validation
 npm run build       # next build
-npm run smoke       # live mainnet smoke test (12 checks, zero API keys)
+npm run smoke       # live mainnet smoke test (14 checks, zero API keys)
 ```
 
-The smoke test builds if needed, starts `next start` on a free local port, checks every route against live mainnet data (10/10 exchanges on `/api/prices`, subset deduplication, warm 10/10 client cache, Hyperliquid HLP vault account, 9 HTTP 400 validation checks, and a live SSE tick with clean disconnect), then shuts the server down.
+The smoke test builds if needed, starts `next start` on a free local port, checks every route against live mainnet data (10/10 exchanges on `/api/prices`, subset deduplication, warm 10/10 client cache, Hyperliquid HLP vault account, 13 HTTP 400 validation checks, and a live SSE tick with clean disconnect), then shuts the server down.
 
 ## Project layout
 
@@ -87,9 +91,11 @@ src/lib/validation.ts               Strict query validation, ValidationError, an
 src/lib/http.ts                     no-store JSON responses and HTTP 400 error mapping
 src/lib/exchanges.ts                10-exchange price comparison, order books, exchange metadata
 src/lib/hyperliquid.ts              Perps snapshot, candles, account lookup, allMids WebSocket helper
+src/lib/analytics.ts                Pure order book imbalance, cross-exchange spread, and funding analytics
 src/lib/types.ts                    Shared TypeScript interfaces
 src/app/api/**/route.ts             Next.js App Router Route Handlers
 src/components/MarketDashboard.tsx  React 19 client dashboard
+tests/analytics.test.mjs            Zero-network node:test unit suite
 scripts/smoke.mjs                   End-to-end live mainnet smoke test
 ```
 
