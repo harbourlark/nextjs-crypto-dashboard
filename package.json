@@ -1,8 +1,9 @@
 {
   "name": "nextjs-crypto-dashboard",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Next.js 15 crypto dashboard and server-side market data API for Hyperliquid and 10 exchanges, built on the Siebly TypeScript SDKs.",
+  "author": "harbourlark",
   "license": "MIT",
   "engines": {
     "node": ">=20.0.0"
@@ -37,19 +38,34 @@
   },
   "keywords": [
     "nextjs",
+    "nextjs-15",
+    "app-router",
+    "route-handlers",
     "react",
     "typescript",
     "hyperliquid",
+    "hyperliquid-api",
+    "hyperliquid-sdk",
+    "hyperliquid-typescript-sdk",
+    "binance-api",
+    "binance-typescript-sdk",
+    "crypto-exchange-api",
     "crypto",
     "market-data",
     "sse",
+    "websocket",
     "orderbook",
     "funding-rate",
     "binance",
     "bybit",
     "okx",
+    "bitget",
+    "kucoin",
+    "gateio",
     "coinbase",
-    "kraken"
+    "kraken",
+    "htx",
+    "siebly"
   ],
   "repository": {
     "type": "git",

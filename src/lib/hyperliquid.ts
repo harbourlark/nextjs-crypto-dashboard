@@ -1,14 +1,20 @@
 import {
-  RestClient,
   WebsocketClient,
   type CandleInterval,
   type DefaultLogger,
   type WebsocketMessageEvent,
 } from '@siebly/hyperliquid-api';
-import { normalizeBase } from './exchanges';
+import { getHyperliquidClient } from './clients';
 import type { Candle, HyperliquidAccount, HyperliquidPerp, MidPriceUpdate } from './types';
+import {
+  isEvmAddress,
+  parseStrictCoins,
+  validateEvmAddress,
+  validateIntegerRange,
+  validateSymbol,
+} from './validation';
 
-const client = new RestClient();
+export { isEvmAddress };
 
 export const DEFAULT_COINS = ['BTC', 'ETH', 'SOL', 'HYPE'] as const;
 
@@ -41,18 +47,14 @@ function round(value: number, dp = 2): number {
 }
 
 export function parseCoins(csv: string | null): string[] {
-  if (!csv) return [...DEFAULT_COINS];
-  const coins = csv
-    .split(',')
-    .map((c) => normalizeBase(c))
-    .filter((c) => c.length > 0);
-  return coins.length > 0 ? [...new Set(coins)] : [...DEFAULT_COINS];
+  return parseStrictCoins(csv, DEFAULT_COINS);
 }
 
 export async function fetchHyperliquidPerps(
   coins: readonly string[] = DEFAULT_COINS,
 ): Promise<HyperliquidPerp[]> {
-  const wanted = coins.map((c) => normalizeBase(c));
+  const wanted = [...new Set(coins.map((c) => validateSymbol(c, 'coin')))];
+  const client = getHyperliquidClient();
   const [meta, contexts] = await client.getPerpAssetContexts();
   const rows: HyperliquidPerp[] = [];
 
@@ -82,10 +84,11 @@ export async function fetchHyperliquidCandles(
   interval: CandleInterval = '1h',
   rawLimit = 24,
 ): Promise<Candle[]> {
-  const coin = normalizeBase(rawCoin);
-  const limit = Math.max(1, Math.min(rawLimit, 500));
+  const coin = validateSymbol(rawCoin, 'coin');
+  const limit = validateIntegerRange(rawLimit, 'limit', 1, 500, 24);
   const endTime = Date.now();
   const startTime = endTime - INTERVAL_MS[interval] * (limit + 2);
+  const client = getHyperliquidClient();
   const rows = await client.getCandles({ coin, interval, startTime, endTime });
 
   return rows.slice(-limit).map((bar) => ({
@@ -100,15 +103,9 @@ export async function fetchHyperliquidCandles(
   }));
 }
 
-export function isEvmAddress(value: string): boolean {
-  return /^0x[a-fA-F0-9]{40}$/.test(value);
-}
-
 export async function fetchHyperliquidAccount(address: string): Promise<HyperliquidAccount> {
-  const cleaned = address.trim();
-  if (!isEvmAddress(cleaned)) {
-    throw new Error('Address must be a 42-character 0x EVM address');
-  }
+  const cleaned = validateEvmAddress(address);
+  const client = getHyperliquidClient();
   const summary = await client.getPerpAccountSummary({ user: cleaned });
   return {
     address: cleaned,
@@ -132,12 +129,13 @@ export interface MidsStreamHandlers {
 
 /**
  * Subscribes to the Hyperliquid allMids channel and forwards the requested coins.
- * Returns a teardown function that closes every socket the client opened.
+ * Returns an idempotent teardown function that closes every socket the client opened.
  */
 export function streamHyperliquidMids(
   coins: readonly string[],
   handlers: MidsStreamHandlers,
 ): () => void {
+  const wanted = [...new Set(coins.map((c) => validateSymbol(c, 'coin')))];
   const ws = new WebsocketClient({ connectionTimeout: 10_000 }, quietLogger);
   let closed = false;
 
@@ -145,7 +143,7 @@ export function streamHyperliquidMids(
     if (closed || event.channel !== 'allMids') return;
     const updatedAt = new Date().toISOString();
     const updates: MidPriceUpdate[] = [];
-    for (const coin of coins) {
+    for (const coin of wanted) {
       const mid = Number(event.data.mids[coin]);
       if (Number.isFinite(mid) && mid > 0) updates.push({ coin, mid, updatedAt });
     }

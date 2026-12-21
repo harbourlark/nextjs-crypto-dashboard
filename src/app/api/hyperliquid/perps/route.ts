@@ -7,7 +7,8 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   try {
-    const perps = await fetchHyperliquidPerps(parseCoins(request.nextUrl.searchParams.get('coins')));
+    const coins = parseCoins(request.nextUrl.searchParams.get('coins'));
+    const perps = await fetchHyperliquidPerps(coins);
     return json({ count: perps.length, perps });
   } catch (err) {
     return errorJson(err);

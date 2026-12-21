@@ -1,11 +1,18 @@
 import type { NextRequest } from 'next/server';
 import { parseCoins, streamHyperliquidMids } from '@/lib/hyperliquid';
+import { errorJson } from '@/lib/http';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export function GET(request: NextRequest) {
-  const coins = parseCoins(request.nextUrl.searchParams.get('coins'));
+  let coins: string[];
+  try {
+    coins = parseCoins(request.nextUrl.searchParams.get('coins'));
+  } catch (err) {
+    return errorJson(err);
+  }
+
   const encoder = new TextEncoder();
   let teardown: (() => void) | null = null;
   let heartbeat: ReturnType<typeof setInterval> | null = null;

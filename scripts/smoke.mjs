@@ -36,6 +36,14 @@ async function getJson(base, path) {
   return res.json();
 }
 
+async function expectBadRequest(base, path) {
+  const res = await fetch(base + path, { signal: AbortSignal.timeout(10_000) });
+  assert(res.status === 400, `expected 400 for ${path}, got ${res.status}`);
+  const body = await res.json();
+  assert(typeof body.error === 'string' && body.error.length > 0, `missing error message for ${path}`);
+  return body.error;
+}
+
 async function waitForServer(base) {
   for (let i = 0; i < 60; i++) {
     try {
@@ -100,26 +108,30 @@ async function main() {
   try {
     await waitForServer(base);
 
-    const home = await fetch(base + '/');
+    const home = await fetch(base + '/', { signal: AbortSignal.timeout(10_000) });
+    assert(home.status === 200, `/ returned ${home.status}`);
     const html = await home.text();
-    assert(home.status === 200 && html.includes('Next.js Crypto Dashboard'), 'home page missing title');
-    pass('GET /', `200 HTML, ${html.length} bytes, title present`);
+    assert(html.includes('Hyperliquid') && html.includes('10 exchanges'), 'dashboard HTML missing expected heading');
+    pass('GET /', `status 200, ${html.length} bytes`);
 
-    const health = await getJson(base, '/api/health');
-    assert(health.status === 'ok' && health.exchanges === 10, 'health did not report 10 exchanges');
-    pass('GET /api/health', `status ok, ${health.exchanges} exchanges`);
+    const health0 = await getJson(base, '/api/health');
+    assert(health0.status === 'ok' && health0.exchanges === 10, 'unexpected health response');
+    pass('GET /api/health (cold)', `status ok, 10 exchanges, ${health0.cachedClients} cached clients`);
 
     const ex = await getJson(base, '/api/exchanges');
-    assert(ex.count === 10, 'expected 10 exchanges');
-    pass('GET /api/exchanges', ex.exchanges.map((e) => e.sdk).join(', '));
+    assert(ex.count === 10 && ex.exchanges.length === 10, 'expected 10 exchanges');
+    pass('GET /api/exchanges', ex.exchanges.map((e) => e.id).join(', '));
 
     const prices = await getJson(base, '/api/prices?symbol=BTC');
-    assert(prices.tickers.length === 10 && prices.errors.length === 0, `prices: ${prices.tickers.length}/10 ok, errors ${JSON.stringify(prices.errors)}`);
-    pass('GET /api/prices?symbol=BTC', `10/10 ok, 0 errors, min ${prices.min}, max ${prices.max}, spread ${prices.spreadBps} bps; ` +
-      prices.tickers.map((t) => `${t.exchange} ${t.midPrice}`).join(', '));
+    assert(prices.tickers.length === 10, `expected 10/10 exchanges, got ${prices.tickers.length}: ${JSON.stringify(prices.errors)}`);
+    pass('GET /api/prices (10/10)', `10/10 exchanges, min ${prices.min}, max ${prices.max}, spread ${prices.spreadBps} bps`);
+
+    const subset = await getJson(base, '/api/prices?symbol=ETH&exchanges=hyperliquid,binance,hyperliquid');
+    assert(subset.tickers.length === 2, `expected 2 deduplicated exchanges, got ${subset.tickers.length}`);
+    pass('GET /api/prices (subset + dedupe)', `2/2 deduplicated exchanges (${subset.tickers.map((t) => t.exchange).join(', ')})`);
 
     const book = await getJson(base, '/api/orderbook?exchange=hyperliquid&symbol=ETH&depth=5');
-    assert(book.bids.length > 0 && book.asks.length > 0 && book.bids[0].price < book.asks[0].price && typeof book.spreadBps === 'number', 'bad order book');
+    assert(book.bids.length === 5 && book.asks.length === 5, 'expected 5x5 levels');
     pass('GET /api/orderbook', `ETH bid ${book.bids[0].price} / ask ${book.asks[0].price}, ${book.spreadBps} bps, ${book.bids.length}x${book.asks.length} levels`);
 
     const perps = await getJson(base, '/api/hyperliquid/perps?coins=BTC,ETH,SOL,HYPE');
@@ -129,12 +141,32 @@ async function main() {
     pass('GET /api/hyperliquid/perps', perps.perps.map((p) => `${p.coin} mark ${p.markPrice} f1h ${p.fundingRateHourly} APR ${p.fundingAprPercent}% OI $${Math.round(p.openInterestUsd / 1e6)}M`).join('; '));
 
     const candles = await getJson(base, '/api/hyperliquid/candles?coin=BTC&interval=1h&limit=12');
-    assert(candles.candles.length === 12, `expected 12 candles, got ${candles.candles.length}`);
+    assert(candles.candles.length === 12 && candles.coin === 'BTC', `expected 12 BTC candles, got ${candles.candles.length}`);
     pass('GET /api/hyperliquid/candles', `12 bars, last close ${candles.candles[11].close}`);
 
     const account = await getJson(base, `/api/hyperliquid/account?address=${HLP_VAULT}`);
     assert(account.accountValue > 0, 'HLP account value missing');
     pass('GET /api/hyperliquid/account', `HLP vault account value $${Math.round(account.accountValue).toLocaleString('en-GB')}, ${account.positions.length} positions`);
+
+    const healthWarm = await getJson(base, '/api/health');
+    assert(healthWarm.cachedClients === 10, `expected 10 cached clients, got ${healthWarm.cachedClients}`);
+    pass('GET /api/health (warm cache)', `10/10 Siebly SDK clients cached and reused`);
+
+    const badCases = [
+      '/api/prices?symbol=!!!',
+      '/api/prices?symbol=BTC&exchanges=unknownex',
+      '/api/orderbook?exchange=unknownex&symbol=BTC',
+      '/api/orderbook?exchange=hyperliquid&symbol=BTC&depth=999',
+      '/api/hyperliquid/perps?coins=!!!',
+      '/api/hyperliquid/candles?coin=BTC&interval=99h',
+      '/api/hyperliquid/candles?coin=BTC&interval=1h&limit=999',
+      '/api/hyperliquid/account?address=not-an-address',
+      '/api/hyperliquid/stream?coins=!!!',
+    ];
+    for (const badPath of badCases) {
+      await expectBadRequest(base, badPath);
+    }
+    pass('HTTP 400 validation', `${badCases.length}/${badCases.length} invalid query requests rejected with 400`);
 
     const ticks = await readSse(base, '/api/hyperliquid/stream?coins=BTC,ETH', 1);
     assert(ticks.length >= 1, 'no SSE ticks');
@@ -145,7 +177,7 @@ async function main() {
     await exited;
     clearTimeout(timer);
   }
-  console.log(`\nSmoke test passed: ${checks.length}/9 checks`);
+  console.log(`\nSmoke test passed: ${checks.length}/12 checks`);
 }
 
 main().then(

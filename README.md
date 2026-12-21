@@ -1,17 +1,45 @@
 # nextjs-crypto-dashboard
 
-A Next.js 15 dashboard and server-side market data API for Hyperliquid perpetuals and 10 crypto exchanges. Every exchange call runs inside App Router Route Handlers using the open-source [Siebly](https://siebly.io) TypeScript SDKs, so the browser only ever talks to your own `/api` routes.
+[![Next.js 15](https://img.shields.io/badge/Next.js-15-black)](https://nextjs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue)](https://www.typescriptlang.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
+[![Siebly SDKs](https://img.shields.io/badge/Siebly_SDKs-10_exchanges-0ea5e9)](https://docs.siebly.com/)
 
-- Live Hyperliquid mid prices over Server-Sent Events, backed by the `@siebly/hyperliquid-api` WebsocketClient
-- Cross-exchange price comparison across all 10 exchanges, with min, max and spread in bps
-- Hyperliquid perps: mark, mid, hourly funding, funding APR, open interest and 24h volume
-- Normalised L2 order book for any of the 10 exchanges
-- Hyperliquid OHLCV candles and read-only clearinghouse account lookup
-- Strict TypeScript, React 19, no UI framework, no API keys needed
+A Next.js 15 App Router dashboard and server-side market data API for Hyperliquid perpetuals and 10 crypto exchanges. Every exchange call runs inside Node.js Route Handlers using the open-source [Siebly](https://siebly.io) TypeScript SDKs ([siebly.com](https://siebly.com)), so the browser only ever talks to your own `/api` routes and exchange SDK clients stay strictly on the server.
+
+## Architecture
+
+```text
+Browser (React 19 MarketDashboard)
+   |
+   |  GET /api/prices, /api/orderbook, /api/hyperliquid/*
+   |  EventSource /api/hyperliquid/stream (SSE)
+   v
+Next.js 15 App Router Route Handlers (runtime = 'nodejs', force-dynamic)
+   |
+   |  src/lib/validation.ts  (strict HTTP 400 query validation + deduplication)
+   |  src/lib/clients.ts     (lazy cached per-exchange Siebly REST clients)
+   |  src/lib/hyperliquid.ts (perps, candles, account lookup, allMids WebSocket)
+   |  src/lib/exchanges.ts   (normalised 10-exchange order books + price spreads)
+   v
+10 Siebly TypeScript SDKs (serverExternalPackages in next.config.ts)
+Hyperliquid | Binance | Bybit | OKX | Bitget | KuCoin | Gate.io | Coinbase | Kraken | HTX
+```
+
+## Features
+
+- Live Hyperliquid mid prices over Server-Sent Events (`GET /api/hyperliquid/stream`), backed by `@siebly/hyperliquid-api` `WebsocketClient` with idempotent teardown on disconnect.
+- Cross-exchange price comparison across all 10 exchanges (`GET /api/prices`), with `min`, `max`, `spreadBps`, exchange deduplication, and per-exchange latency.
+- Hyperliquid perpetuals snapshot (`GET /api/hyperliquid/perps`): mark, mid, oracle, hourly funding, annualised funding APR, open interest in USD, and 24h notional volume.
+- Normalised L2 order book (`GET /api/orderbook`) for any of the 10 exchanges with spread in bps and top-of-book depth in USD.
+- Hyperliquid OHLCV candles (`GET /api/hyperliquid/candles`) and read-only clearinghouse account lookup (`GET /api/hyperliquid/account`).
+- Lazy per-exchange Siebly SDK REST client cache (`src/lib/clients.ts`) so Route Handlers reuse connections across requests instead of recreating clients on every hit.
+- Strict input validation (`src/lib/validation.ts`) returning JSON HTTP 400 errors for invalid symbols, unknown exchanges, out-of-range depth/limit values, invalid candle intervals, or malformed EVM addresses.
+- Zero API keys required out of the box; strict TypeScript, React 19, no UI framework overhead.
 
 ## Why run exchange SDKs in Route Handlers
 
-Exchange clients belong on the server. Running them in Route Handlers (`runtime = 'nodejs'`, `dynamic = 'force-dynamic'`) means API keys never reach the client bundle, WebSocket connections are opened once per stream on the server rather than in every browser tab, and responses are normalised to one shape before they leave your app. The SDKs are listed in `serverExternalPackages` in `next.config.ts`, so Next.js loads them as plain Node.js modules instead of bundling them.
+Exchange clients belong on the server. Running them in App Router Route Handlers (`runtime = 'nodejs'`, `dynamic = 'force-dynamic'`) means API keys never reach the client bundle, WebSocket connections are managed cleanly on the server, and exchange-specific responses are normalised to one schema before they leave your app. All 10 SDKs are listed in `serverExternalPackages` in `next.config.ts`, so Next.js loads them as native Node.js modules rather than bundling them.
 
 ## Quickstart
 
@@ -24,44 +52,50 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000.
+Open `http://localhost:3000`.
 
-## Endpoints
+## API endpoints
 
-| Route | Description |
-| --- | --- |
-| `GET /api/health` | Status and exchange count |
-| `GET /api/exchanges` | The 10 exchanges, SDK package and market format |
-| `GET /api/prices?symbol=BTC` | Best bid/ask on all 10 exchanges, plus `min`, `max`, `spreadBps` and an `errors` array |
-| `GET /api/orderbook?exchange=hyperliquid&symbol=ETH&depth=5` | Normalised L2 book with spread and top-of-book depth |
-| `GET /api/hyperliquid/perps?coins=BTC,ETH,SOL,HYPE` | Mark, mid, funding (1h and APR %), OI in USD, 24h volume |
-| `GET /api/hyperliquid/candles?coin=BTC&interval=1h&limit=12` | OHLCV candles |
-| `GET /api/hyperliquid/account?address=0x...` | Read-only clearinghouse summary and positions |
-| `GET /api/hyperliquid/stream?coins=BTC,ETH` | SSE stream of live mids; closes the upstream socket when the client disconnects |
+| Route | Query parameters | Description |
+| --- | --- | --- |
+| `GET /api/health` | None | Service status, exchange count, cached Siebly client count, and uptime |
+| `GET /api/exchanges` | None | Metadata for all 10 exchanges, SDK package names, and market formats |
+| `GET /api/prices` | `symbol` (default `BTC`), `exchanges` (optional CSV) | Best bid/ask across all 10 exchanges (or a deduplicated subset), plus `min`, `max`, `spreadBps`, and `errors` |
+| `GET /api/orderbook` | `exchange` (default `hyperliquid`), `symbol` (default `BTC`), `depth` (1 to 50, default `10`) | Normalised L2 order book with spread and top-of-book USD depth |
+| `GET /api/hyperliquid/perps` | `coins` (CSV, default `BTC,ETH,SOL,HYPE`) | Mark, mid, oracle, hourly funding, APR %, open interest USD, and 24h volume |
+| `GET /api/hyperliquid/candles` | `coin` (default `BTC`), `interval` (default `1h`), `limit` (1 to 500, default `24`) | Hyperliquid OHLCV candles |
+| `GET /api/hyperliquid/account` | `address` (required 42-char `0x...` EVM address) | Read-only Hyperliquid clearinghouse summary and open positions |
+| `GET /api/hyperliquid/stream` | `coins` (CSV, default `BTC,ETH,SOL,HYPE`) | SSE stream of live Hyperliquid `allMids` ticks; closes the upstream socket on client disconnect |
+
+Invalid parameters return HTTP 400 with `{ "error": "..." }`.
 
 ## Scripts
 
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run build       # next build
-npm run smoke       # live mainnet smoke test
+npm run smoke       # live mainnet smoke test (12 checks, zero API keys)
 ```
 
-The smoke test builds if needed, starts `next start` on a free port, hits every route against live mainnet data (including 10/10 exchanges on `/api/prices`, the Hyperliquid HLP vault account and at least one SSE tick), then shuts the server down and exits.
+The smoke test builds if needed, starts `next start` on a free local port, checks every route against live mainnet data (10/10 exchanges on `/api/prices`, subset deduplication, warm 10/10 client cache, Hyperliquid HLP vault account, 9 HTTP 400 validation checks, and a live SSE tick with clean disconnect), then shuts the server down.
 
 ## Project layout
 
-```
-src/lib/exchanges.ts     10-exchange price comparison, order books, exchange metadata
-src/lib/hyperliquid.ts   perps snapshot, candles, account lookup, allMids WebSocket helper
-src/app/api/**/route.ts  Route Handlers
-src/components/MarketDashboard.tsx  client UI
-scripts/smoke.mjs        live smoke test
+```text
+src/lib/clients.ts                  Lazy cached Siebly SDK public REST clients (10 exchanges)
+src/lib/validation.ts               Strict query validation, ValidationError, and deduplication
+src/lib/http.ts                     no-store JSON responses and HTTP 400 error mapping
+src/lib/exchanges.ts                10-exchange price comparison, order books, exchange metadata
+src/lib/hyperliquid.ts              Perps snapshot, candles, account lookup, allMids WebSocket helper
+src/lib/types.ts                    Shared TypeScript interfaces
+src/app/api/**/route.ts             Next.js App Router Route Handlers
+src/components/MarketDashboard.tsx  React 19 client dashboard
+scripts/smoke.mjs                   End-to-end live mainnet smoke test
 ```
 
-## SDKs used
+## Siebly SDKs used (all 10 active exchanges)
 
-| Exchange | Package | Repo |
+| Exchange | npm package | GitHub repository |
 | --- | --- | --- |
 | Hyperliquid | `@siebly/hyperliquid-api` | [sieblyio/hyperliquid-api](https://github.com/sieblyio/hyperliquid-api) |
 | Binance | `binance` | [sieblyio/binance](https://github.com/sieblyio/binance) |
@@ -69,21 +103,37 @@ scripts/smoke.mjs        live smoke test
 | OKX | `okx-api` | [sieblyio/okx-api](https://github.com/sieblyio/okx-api) |
 | Bitget | `bitget-api` | [sieblyio/bitget-api](https://github.com/sieblyio/bitget-api) |
 | KuCoin | `kucoin-api` | [sieblyio/kucoin-api](https://github.com/sieblyio/kucoin-api) |
-| Gate | `gateio-api` | [sieblyio/gateio-api](https://github.com/sieblyio/gateio-api) |
+| Gate.io | `gateio-api` | [sieblyio/gateio-api](https://github.com/sieblyio/gateio-api) |
 | Coinbase | `coinbase-api` | [sieblyio/coinbase-api](https://github.com/sieblyio/coinbase-api) |
 | Kraken | `@siebly/kraken-api` | [sieblyio/kraken-api](https://github.com/sieblyio/kraken-api) |
 | HTX | `@siebly/htx-api` | [sieblyio/htx-api](https://github.com/sieblyio/htx-api) |
 
-Docs: [docs.siebly.com](https://docs.siebly.com/), with the Hyperliquid guide at [docs.siebly.com/hyperliquid](https://docs.siebly.com/hyperliquid/). More about the SDKs at [siebly.com](https://siebly.com).
+Documentation: [docs.siebly.com](https://docs.siebly.com/) and the Hyperliquid guide at [docs.siebly.com/hyperliquid/](https://docs.siebly.com/hyperliquid/). More about the TypeScript SDKs at [siebly.io](https://siebly.io) and [siebly.com](https://siebly.com).
+
+## Related examples
+
+- [harbourlark/hyperliquid-api-mcp](https://github.com/harbourlark/hyperliquid-api-mcp): Hyperliquid MCP server for AI coding agents
+- [harbourlark/crypto-exchange-mcp-server](https://github.com/harbourlark/crypto-exchange-mcp-server): 10-exchange MCP server
+- [harbourlark/hyperliquid-live-chart](https://github.com/harbourlark/hyperliquid-live-chart): TradingView Lightweight Charts live Hyperliquid chart
+- [harbourlark/crypto-ai-sdk-tools](https://github.com/harbourlark/crypto-ai-sdk-tools): Vercel AI SDK tools across all 10 exchanges
+- [harbourlark/tradingview-crypto-webhook](https://github.com/harbourlark/tradingview-crypto-webhook): TradingView webhook server for 10 exchanges
+
+## Troubleshooting
+
+- **One exchange times out in `/api/prices`**: `comparePrices` uses `Promise.allSettled` with a 10s per-exchange timeout, so one regional or upstream blip never breaks the other 9 exchanges. Inspect the `errors` array in the response.
+- **SSE stream behind a reverse proxy**: `/api/hyperliquid/stream` sets `x-accel-buffering: no` and `cache-control: no-store, no-transform` and sends a `ping` heartbeat every 15 seconds. Make sure your reverse proxy does not buffer `text/event-stream` responses.
+- **Next.js bundler warnings with exchange SDKs**: Keep all 10 packages in `serverExternalPackages` in `next.config.ts` and keep `export const runtime = 'nodejs'` on every Route Handler.
 
 ## Security
 
-Everything here is public market data, so no keys are needed. If you add authenticated routes:
+Everything in this repository uses public market data, so no API keys are required. If you extend it with authenticated Route Handlers:
 
-- Keep exchange API keys strictly server-side, in environment variables read only by Route Handlers. Never prefix them with `NEXT_PUBLIC_`.
+- Keep exchange API keys strictly server-side in environment variables read only by Route Handlers. Never prefix them with `NEXT_PUBLIC_`.
 - Use strict IP whitelists on every exchange API key.
-- Grant only the minimum permissions the feature needs (read-only where possible, never withdrawals).
+- Grant only the minimum permissions required (read-only where possible, never enable withdrawals).
 - For Hyperliquid trading, use a dedicated API (agent) wallet rather than your main wallet's private key.
+
+See [SECURITY.md](./SECURITY.md) for the full policy.
 
 ## Licence
 
