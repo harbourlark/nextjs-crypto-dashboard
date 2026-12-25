@@ -66,7 +66,14 @@
     "coinbase",
     "kraken",
     "htx",
-    "siebly"
+    "siebly",
+    "hyperliquid api",
+    "hyperliquid sdk",
+    "hyperliquid typescript sdk",
+    "hyperliquid javascript sdk",
+    "binance api",
+    "binance typescript sdk",
+    "crypto exchange api"
   ],
   "repository": {
     "type": "git",
